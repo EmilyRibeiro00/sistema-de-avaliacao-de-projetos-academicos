@@ -98,7 +98,7 @@ story.append(P("Sistema Integrado de Comitês para Avaliação Científica", "Co
 story.append(Spacer(1, 0.6 * cm))
 story.append(P("Relatório técnico do sistema — backend e frontend", "CoverSubtitle"))
 story.append(Spacer(1, 2 * cm))
-story.append(P("Gerado em 2026-11-10", "CoverMeta"))
+story.append(P("Gerado em 2026-12-09", "CoverMeta"))
 story.append(P("Repositório: projeto_lab_prog — módulos backend/ e frontend/", "CoverMeta"))
 story.append(PageBreak())
 
@@ -129,11 +129,12 @@ story.append(table(
         ["Banco de dados", "PostgreSQL 16 + Flyway",
          "7 migrations versionadas (V1 schema, V2 seed, V3-V7 evolução comitê/campus — ver seção 12)"],
         ["Testes (backend)", "JUnit 5, Mockito, AssertJ, H2 (perfil de teste), MockMvc",
-         "208 testes — serviço, repository e controller"],
+         "228 testes — serviço, repository e controller"],
         ["Frontend", "React 19, TypeScript, Vite, React Router, TanStack Query",
          "CSS próprio (sem biblioteca de componentes), sem dados mock"],
-        ["Orquestração", "Docker Compose (Postgres) + Maven (backend) + npm (frontend)",
-         "O serviço backend do docker-compose ainda não builda — falta Dockerfile"],
+        ["Orquestração", "Docker Compose (Postgres + backend + frontend) + Maven/npm nativos",
+         "backend/Dockerfile (build multi-stage Maven) valida o stack completo via "
+         "docker compose up --build — ver seção 14"],
     ],
     [3.3 * cm, 7.3 * cm, 6.4 * cm],
 ))
@@ -143,7 +144,7 @@ story.append(P(
     "<font face='Courier' size='8.3'>"
     "projeto_lab_prog/<br/>"
     "|-- docker-compose.yml&nbsp;&nbsp;&nbsp;# sobe banco (+ backend/frontend)<br/>"
-    "|-- docs/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# modelagem, plano de implementação<br/>"
+    "|-- docs/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# modelagem, plano de implementação, dump do banco e relatório em PDF<br/>"
     "|-- diagrams/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# diagramas de casos de uso e classes<br/>"
     "|-- backend/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# API Spring Boot — 20 entidades, serviços, controllers, testes<br/>"
     "`-- frontend/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# React + TypeScript, integrado de verdade com a API"
@@ -211,11 +212,13 @@ story.append(bullets([
 
 story.append(h2("2.5 Importação e auditoria"))
 story.append(bullets([
-    "<b>ImportacaoLote</b> e <b>ImportacaoItem</b> — modelam um lote de importação (projetos do Sigaa ou "
-    "avaliadores por arquivo) e cada item dentro dele, com status de processamento. Nenhum controller usa "
-    "essas entidades ainda — a importação de verdade não foi implementada.",
+    "<b>ImportacaoLote</b> e <b>ImportacaoItem</b> — modelam um lote de importação e cada item dentro dele, "
+    "com status de processamento. Hoje usadas de verdade pela importação de projetos por planilha CSV "
+    "(tipo <font face='Courier'>PROJETOS_ARQUIVO</font> — ver seção 14.2); o tipo "
+    "<font face='Courier'>WEBHOOK</font> (integração direta com o Sigaa) continua só modelado, sem "
+    "controller que o use.",
     "<b>IntegracaoCredencial</b> — credencial de uma integração externa (hash da chave, nunca o valor em "
-    "texto puro). Reservada para quando a importação existir.",
+    "texto puro). Reservada para quando a integração via webhook/API com o Sigaa existir.",
     "<b>LogAuditoria</b> — quem fez o quê: usuário, ação, entidade afetada, detalhes e data/hora. Toda ação "
     "relevante do admin é registrada aqui.",
 ]))
@@ -270,11 +273,16 @@ story.append(bullets([
     "(configurável) e <i>precisaTrocarSenha</i> = true, sem token nem link de ativação; reaproveita a "
     "instituição pelo nome se já existir. Dispara EmailService com a senha — hoje só loga no console "
     "(ConsoleEmailService), sem provedor de e-mail real. Também lista, atualiza e remove avaliadores.",
-    "<b>ProjetoService</b> — cadastro manual de projeto (não é a importação do Sigaa), além de listar, "
-    "atualizar e remover. Recusa edição "
+    "<b>ProjetoService</b> — cadastro manual de projeto, um de cada vez, além de listar, atualizar e "
+    "remover. Recusa edição "
     "encerrada e sigaaId duplicado na mesma edição (gera um próprio se não vier nenhum); reaproveita "
     "comitê/campus/instituição pelo nome (via <font face='Courier'>CatalogoService</font>) e a pessoa do "
     "autor pelo CPF.",
+    "<b>ImportacaoProjetoService</b> — importa vários projetos de uma vez a partir de uma planilha CSV "
+    "cujas colunas não são conhecidas de antemão, em duas chamadas: <i>preview</i> lê o cabeçalho e guarda "
+    "o conteúdo bruto; <i>confirmar</i> recebe o mapeamento de colunas escolhido pelo admin, agrupa as "
+    "linhas por uma coluna-chave (um grupo = um Projeto, com AUTOR/COAUTOR) e grava um ImportacaoItem por "
+    "trabalho — ver seção 14.2.",
     "<b>EdicaoAvaliadorService</b> — vincula um avaliador a uma edição, fixando o comitê do avaliador "
     "(usuario.comite) e o campus em que ele atua nesta edição especificamente. Os dois são obrigatórios: "
     "o banco rejeita um avaliador ativo sem os dois definidos, então o serviço valida antes de tentar "
@@ -312,40 +320,48 @@ story.append(table(
 ))
 story.append(Spacer(1, 6))
 story.append(P(
-    "Ficaram de fora deste recorte: a importação de verdade de projetos do Sigaa, o envio de e-mail real "
-    "(hoje só loga no console), os endpoints de listagem de Atribuições e Consolidação (por isso essas "
-    "duas telas do frontend continuam sendo formulário por ID), e a listagem/seed de comitê/campus/"
-    "instituição prontos pra escolher — o cadastro de avaliador, o de projeto e o vínculo a uma edição "
-    "aceitam apenas o nome digitado, que é reaproveitado se já existir (via CatalogoService).",
+    "Os três endpoints de <font face='Courier'>/api/importacoes/projetos/*</font> (preview, confirmar e "
+    "status, ver seção 14.2) ficaram fora desta tabela por espaço; cobrem a importação por planilha CSV. "
+    "Ficaram de fora deste recorte: a integração de verdade com a API do Sigaa (webhook — ainda não existe "
+    "nenhum endpoint, só o tipo modelado em ImportacaoLoteOrigem), o envio de e-mail real (hoje só loga no "
+    "console), os endpoints de listagem de Atribuições e Consolidação (por isso essas duas telas do "
+    "frontend continuam sendo formulário por ID), e a listagem/seed de comitê/campus/instituição prontos "
+    "pra escolher — o cadastro de avaliador, o de projeto e o vínculo a uma edição aceitam apenas o nome "
+    "digitado, que é reaproveitado se já existir (via CatalogoService).",
     "BodySmall"
 ))
 
 # ---------- 6. Testes ----------
 story.append(h1("6. Testes automatizados"))
 story.append(rule())
-story.append(P("São 208 testes, em três camadas, executados com <font face='Courier'>mvn test</font>:"))
+story.append(P("São 228 testes, em três camadas, executados com <font face='Courier'>mvn test</font>:"))
 story.append(table(
     ["Camada", "Qtde", "O que cobre"],
     [
-        ["Serviço (Mockito puro, sem banco)", "150",
+        ["Serviço (Mockito puro, sem banco)", "162",
          "AtribuicaoServiceTest (24), AvaliacaoServiceTest (23), ConsolidacaoServiceTest (17), "
-         "EdicaoServiceTest (18), ProjetoServiceTest (14), UsuarioServiceTest (14), CriterioServiceTest (12), "
+         "EdicaoServiceTest (18), ImportacaoProjetoServiceTest (12), ProjetoServiceTest (14), "
+         "UsuarioServiceTest (14), CriterioServiceTest (12), "
          "CatalogoServiceTest (12), EdicaoAvaliadorServiceTest (9), AuthServiceTest (5), "
          "AuditoriaServiceTest (2). Conflito de interesse, limite de carga, pool insuficiente, "
          "elegibilidade por comitê <i>e</i> campus (automática e na reatribuição manual), acesso cruzado "
          "entre avaliadores, prazo, nota fora da escala, média ponderada, divergência, duplicidade de "
          "e-mail/CPF/sigaaId, que vincular a uma nova edição libera a anterior, troca de senha (senha "
-         "atual incorreta, usuário inexistente, token novo devolvido), e a resolução de comitê/campus/"
-         "instituição (alias, reaproveitamento, criação) isolada no CatalogoService."],
+         "atual incorreta, usuário inexistente, token novo devolvido), a resolução de comitê/campus/"
+         "instituição (alias, reaproveitamento, criação) isolada no CatalogoService, e a importação por "
+         "planilha (agrupamento por chave, autor/coautor, orientador, coluna mapeada inexistente, linha "
+         "sem chave, duplicado ignorado, lote já processado — ver seção 14.2)."],
         ["Repository (H2 em memória)", "8",
          "UsuarioRepositoryTest e MapeamentoObjetoRelacionalTest — CPF único, sigaaId único por edição, "
          "o CHECK que exige comitê de um avaliador ativo, e os defaults do schema, contra uma cópia "
-         "adaptada das 9 migrations (sem TIMESTAMPTZ, índice único parcial nem expressão em índice, que "
-         "o H2 não entende do mesmo jeito que o Postgres)."],
-        ["Controller (@WebMvcTest + MockMvc)", "50",
+         "adaptada das 10 migrations (sem TIMESTAMPTZ, índice único parcial nem expressão em índice, que "
+         "o H2 não entende do mesmo jeito que o Postgres; a V10 também precisou virar dois ALTER TABLE "
+         "separados, porque o H2 não aceita múltiplos ADD COLUMN por vírgula num só)."],
+        ["Controller (@WebMvcTest + MockMvc)", "58",
          "Um arquivo por controller, com autenticação injetada direto (sem passar pelo filtro JWT real). "
-         "Cobrem status HTTP, validação de @Valid (inclusive comitê/campus obrigatórios no vínculo, e a "
-         "senha nova com no mínimo 8 caracteres em ContaControllerTest), e que cada rota exige o papel "
+         "Cobrem status HTTP, validação de @Valid (inclusive comitê/campus obrigatórios no vínculo, a "
+         "senha nova com no mínimo 8 caracteres em ContaControllerTest, e o upload multipart em "
+         "ImportacaoProjetoControllerTest), e que cada rota exige o papel "
          "certo (401 sem autenticação, 403 com papel errado)."],
     ],
     [4.2 * cm, 1.3 * cm, 11.5 * cm],
@@ -372,7 +388,8 @@ story.append(table(
     [
         ["Autenticação", "Login, Trocar senha", "Reais"],
         ["Admin", "Edições, Critérios, Avaliadores, Projetos, Atribuições, Consolidação", "Reais"],
-        ["Admin", "Importação", "Placeholder — formulário existe, não chama API (Sigaa não implementado)"],
+        ["Admin", "Importação", "Real — upload de CSV, prévia com mapeamento de colunas, confirmação "
+         "e resultado por item (ver seção 14.2); integração direta com o Sigaa continua sem existir"],
         ["Avaliador", "Meus projetos, Avaliação (rascunho/envio)", "Reais"],
     ],
     [2.7 * cm, 8.3 * cm, 6 * cm],
@@ -482,12 +499,23 @@ story.append(P(
 story.append(PageBreak())
 story.append(h1("10. Como rodar"))
 story.append(rule())
-story.append(h2("10.1 Banco de dados"))
-story.append(P("<font face='Courier' size='8.5'>docker compose up -d db</font>  — sobe o Postgres na porta 5433 do host."))
-story.append(h2("10.2 Backend"))
+story.append(h2("10.1 Via Docker Compose completo (recomendado)"))
+story.append(P(
+    "<font face='Courier' size='8.5'>docker compose up --build</font>  — sobe Postgres, backend e "
+    "frontend juntos; o backend builda a partir de <font face='Courier'>backend/Dockerfile</font> "
+    "(multi-stage: Maven compila o jar, depois roda em JRE Alpine) — ver seção 14.1."
+))
+story.append(h2("10.2 Via banco no Docker + backend/frontend nativos"))
+story.append(P("<font face='Courier' size='8.5'>docker compose up -d db</font>  — sobe só o Postgres na porta 5433 do host."))
 story.append(P("<font face='Courier' size='8.5'>cd backend &amp;&amp; mvn spring-boot:run</font>  — porta 8080; Flyway aplica o schema e semeia o admin automaticamente."))
-story.append(h2("10.3 Frontend"))
 story.append(P("<font face='Courier' size='8.5'>cd frontend &amp;&amp; npm install &amp;&amp; npm run dev</font>  — porta 5173; chama a API em localhost:8080 por padrão."))
+story.append(h2("10.3 Dump do banco"))
+story.append(P(
+    "<font face='Courier' size='8.5'>docs/dump-sicac.sql</font> — schema completo (10 migrations) mais "
+    "apenas o seed do admin padrão, sem dados de teste; restaurável com "
+    "<font face='Courier' size='8.5'>psql -U sicac -d sicac -f docs/dump-sicac.sql</font> contra um banco "
+    "vazio — ver seção 14.1."
+))
 story.append(h2("10.4 Usuário de teste"))
 story.append(table(
     ["Perfil", "E-mail", "Senha"],
@@ -766,12 +794,85 @@ story.append(bullets([
 
 story.append(h2("13.5 Verificação"))
 story.append(P(
-    "Suíte de 208 testes (seção 6) passando, migration validada em H2 e no Postgres de desenvolvimento "
-    "(seção 13.2), e um fluxo de ponta a ponta com navegador real (Playwright, instalado e removido só "
-    "para a verificação): cadastrar avaliador → senha padrão exibida na tela → login força redirecionamento "
+    "Suíte de 208 testes (seção 6, na época) passando, migration validada em H2 e no Postgres de "
+    "desenvolvimento (seção 13.2), e um fluxo de ponta a ponta com navegador real (Playwright, instalado e "
+    "removido só para a verificação): cadastrar avaliador → senha padrão exibida na tela → login força "
+    "redirecionamento "
     "para <font face='Courier'>/trocar-senha</font> → troca de senha → sessão renovada redireciona para a "
     "área do avaliador → relogar com a senha nova não força troca de novo → acessar "
     "<font face='Courier'>/trocar-senha</font> voluntariamente pela barra lateral continua funcionando."
+))
+
+# ---------- 14. Docker/dump + importação por planilha ----------
+story.append(PageBreak())
+story.append(h1("14. Revisão mais recente: Dockerfile, dump do banco e importação por planilha"))
+story.append(rule())
+story.append(P(
+    "Duas entregas pedidas direto para completar o que faltava pra rodar e submeter o projeto: o backend "
+    "não tinha Dockerfile (o docker-compose não buildava), e não havia nenhuma forma de importar vários "
+    "projetos de uma vez — só cadastro manual, um por um. As duas foram implementadas e validadas de "
+    "ponta a ponta contra a API real (Postgres), não só testadas em isolamento."
+))
+
+story.append(h2("14.1 Dockerfile do backend e dump do banco"))
+story.append(bullets([
+    "<b>backend/Dockerfile</b> — build multi-stage: um estágio Maven (<font face='Courier'>maven:3.9-"
+    "eclipse-temurin-21</font>) compila o jar com <font face='Courier'>mvn package -DskipTests</font>; o "
+    "estágio final copia só o jar para <font face='Courier'>eclipse-temurin:21-jre-alpine</font>, imagem "
+    "bem mais leve que a de build. Validado com <font face='Courier'>docker compose up --build</font> "
+    "completo (Postgres + backend + frontend), incluindo login real via <font face='Courier'>POST /auth/"
+    "login</font> devolvendo um JWT válido.",
+    "<b>docs/dump-sicac.sql</b> — gerado com <font face='Courier'>pg_dump</font> a partir de um banco "
+    "limpo (schema das 10 migrations + apenas o seed do admin padrão, sem dados de teste/E2E acumulados). "
+    "Validado restaurando num banco Postgres novo e vazio e confirmando que o login do admin funciona "
+    "depois da restauração.",
+    "<b>README.md</b> — seção de instalação reestruturada em duas vias (Docker Compose completo, "
+    "recomendada, e banco no Docker + backend/frontend nativos, ver seção 10), mais a nova seção do dump.",
+]))
+
+story.append(h2("14.2 Importação de projetos por planilha CSV"))
+story.append(P(
+    "Pedido motivado por uma limitação concreta: a planilha real que o admin vai receber ainda não existe "
+    "— não dá pra fixar de antemão quais colunas ela vai ter (nome do aluno, título, e-mail, CPF, "
+    "orientador, etc. podem vir em qualquer ordem ou com qualquer cabeçalho). A solução não assume um "
+    "formato fixo: é um fluxo de três passos — <i>upload</i>, <i>mapeamento de colunas</i> e "
+    "<i>confirmação</i> — em vez de um importador de esquema rígido."
+))
+story.append(bullets([
+    "<b>Preview</b> (<font face='Courier'>POST /api/importacoes/projetos/preview</font>, multipart): o "
+    "admin sobe o arquivo; o backend detecta o delimitador (vírgula, ponto-e-vírgula ou tab, contando "
+    "ocorrências no cabeçalho — CSV exportado do Excel em pt-BR costuma usar ponto-e-vírgula), decodifica "
+    "como UTF-8 e cai para Latin-1 se vier caractere de substituição (também comum em export do Excel), "
+    "guarda o conteúdo bruto num <font face='Courier'>ImportacaoLote</font> "
+    "(<font face='Courier'>PROJETOS_ARQUIVO</font>) e devolve as colunas encontradas mais uma prévia das "
+    "primeiras linhas — nada é processado ainda.",
+    "<b>Mapeamento:</b> a tela mostra um seletor por campo (<font face='Courier'>chaveAgrupamento</font> e "
+    "<font face='Courier'>alunoNome</font> obrigatórios; título, conteúdo técnico, e-mail, CPF, papel do "
+    "aluno, orientador, comitê, campus, instituição e id do Sigaa opcionais) para o admin escolher qual "
+    "coluna do arquivo é qual campo do sistema — sem suposição de nome de coluna.",
+    "<b>Confirmar</b> (<font face='Courier'>POST /api/importacoes/projetos/{loteId}/confirmar</font>): "
+    "agrupa as linhas pela coluna-chave escolhida — cada grupo vira um <font face='Courier'>Projeto</font>; "
+    "sem coluna de papel explícita, a primeira linha do grupo é <font face='Courier'>AUTOR</font> e as "
+    "demais <font face='Courier'>COAUTOR</font>; uma linha sem valor na chave de agrupamento não é "
+    "agrupada sozinha — vira um <font face='Courier'>ImportacaoItem</font> de erro explícito. Resolve "
+    "comitê/campus/instituição pelo nome (reaproveitando <font face='Courier'>CatalogoService</font>) e a "
+    "pessoa do orientador/autor pelo CPF (reaproveitando "
+    "<font face='Courier'>ProjetoService.buscarOuCriarPessoa</font>, que virou público para isso). Grava "
+    "um <font face='Courier'>ImportacaoItem</font> por trabalho (sucesso, erro ou duplicado ignorado) e "
+    "devolve o resultado; <font face='Courier'>GET /api/importacoes/projetos/{loteId}</font> consulta o "
+    "mesmo resultado depois.",
+    "<b>Limitação conhecida, não corrigida:</b> a resolução de pessoa só dedupe por CPF — herdada do "
+    "comportamento que já existia no cadastro manual. Um orientador com o mesmo nome em duas planilhas, "
+    "sem CPF na origem (o caso comum), gera duas linhas de <font face='Courier'>Pessoa</font> em vez de "
+    "reaproveitar uma. Deixado assim de propósito: um casamento só pelo nome arriscaria juntar pessoas "
+    "diferentes por engano.",
+]))
+story.append(P(
+    "Validado com um teste de ponta a ponta via navegador real (Playwright): upload de um CSV com "
+    "múltiplos alunos por trabalho → mapeamento de colunas → confirmação → resultado por item exibido na "
+    "tela; conferido também direto no Postgres que o agrupamento, autor/coautor, orientador, comitê e "
+    "campus ficaram corretos. 19 testes novos (12 de serviço, 7 de controller — ver seção 6).",
+    "BodySmall"
 ))
 
 doc.build(story)

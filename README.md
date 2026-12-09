@@ -9,7 +9,7 @@ Regras de negócio completas e o raciocínio por trás delas: [docs/modelagem-da
 ```
 projeto_lab_prog/
 ├── docker-compose.yml     # sobe banco + backend + frontend (ver "Passo a passo para rodar")
-├── docs/                  # modelagem de dados, plano de implementação, prompt do Figma AI
+├── docs/                  # modelagem de dados, plano de implementação, dump do banco e relatório técnico em PDF
 ├── diagrams/              # diagrama de casos de uso e de classes (Mermaid)
 ├── backend/               # API Spring Boot (Java 21) — 20 entidades, auth JWT por role, serviços, controllers, testes
 └── frontend/              # frontend React + TypeScript, integrado de verdade com a API
