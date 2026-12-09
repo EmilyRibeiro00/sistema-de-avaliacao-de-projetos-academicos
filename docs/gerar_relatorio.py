@@ -389,9 +389,11 @@ story.append(table(
     ["Área", "Telas", "Situação"],
     [
         ["Autenticação", "Login, Trocar senha", "Reais"],
-        ["Admin", "Edições, Critérios, Avaliadores, Projetos, Atribuições, Consolidação", "Reais"],
-        ["Admin", "Importação", "Real — upload de CSV, prévia com mapeamento de colunas, confirmação "
-         "e resultado por item (ver seção 4); integração direta com o Sigaa continua sem existir"],
+        ["Admin", "Edições, Critérios, Avaliadores, Atribuições, Consolidação", "Reais"],
+        ["Admin", "Projetos (cadastro manual + importação por planilha)",
+         "Real — a lista/cadastro manual tem um botão \"Importar planilha\" que troca pelo assistente de "
+         "upload de CSV, mapeamento de colunas, confirmação e resultado por item (ver seção 4), sem ser "
+         "uma rota separada; integração direta com o Sigaa continua sem existir"],
         ["Avaliador", "Meus projetos, Avaliação (rascunho/envio)", "Reais"],
     ],
     [2.7 * cm, 8.3 * cm, 6 * cm],

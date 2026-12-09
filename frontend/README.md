@@ -23,11 +23,11 @@ src/
 ├── layouts/AppLayout.tsx  # sidebar única, com os itens de navegação do papel logado
 └── pages/
     ├── auth/            # Login, Trocar senha
-    ├── admin/            # Edições, Critérios, Avaliadores, Projetos, Importação, Atribuições, Consolidação
+    ├── admin/            # Edições, Critérios, Avaliadores, Projetos (com a importação por planilha embutida), Atribuições, Consolidação
     └── avaliador/        # Meus projetos, Avaliação (rascunho/envio)
 ```
 
-Todas as telas chamam a API de verdade, inclusive **Importação** (upload de CSV → mapeamento de colunas → confirmação).
+Todas as telas chamam a API de verdade, inclusive a importação por planilha (upload de CSV → mapeamento de colunas → confirmação), que vive dentro de **Projetos** em vez de ter uma tela própria.
 
 ## Rodando localmente
 
@@ -63,23 +63,21 @@ Mesma tela **Avaliadores**, seção "Vincular a uma edição": `POST /api/admin/
 
 Nada disso é simulado com mock: é exatamente o que a API de hoje sustenta.
 
-## Projetos
+## Projetos (cadastro manual e importação por planilha)
 
-`/admin/projetos` lista os projetos cadastrados e permite cadastrar um novo manualmente numa edição — título, conteúdo técnico, comitê, campus, instituição e autor (reaproveitados pelo nome/CPF se já existirem, como em **Avaliadores**). Pra cadastrar vários de uma vez a partir de uma planilha, ver **Importação** abaixo. O ID devolvido na resposta é o que você usa depois em **Atribuições** e **Consolidação**.
+`/admin/projetos` lista os projetos cadastrados e permite cadastrar um novo manualmente numa edição — título, conteúdo técnico, comitê, campus, instituição e autor (reaproveitados pelo nome/CPF se já existirem, como em **Avaliadores**). O ID devolvido na resposta é o que você usa depois em **Atribuições** e **Consolidação**.
+
+O botão verde "Importar planilha", no topo da mesma tela, troca a lista/cadastro manual por um assistente de 3 passos (`src/api/importacoes.ts`) que importa vários projetos de uma vez a partir de um CSV de "aluno x trabalho" cujas colunas não são conhecidas de antemão (não existe uma planilha-padrão do Sigaa ainda) — não é uma rota/tela separada, é um modo da própria tela de Projetos, com um botão "Voltar aos projetos" pra sair:
+
+1. **Upload** (`POST /api/importacoes/projetos/preview`, multipart): sobe o arquivo pra uma edição; o backend devolve as colunas detectadas no cabeçalho + as primeiras linhas, sem processar nada ainda.
+2. **Mapeamento**: o admin escolhe, por `<select>`, qual coluna do arquivo corresponde a cada campo do sistema (título, nome do aluno, identificador do trabalho — usado pra agrupar várias linhas/alunos num único projeto —, e campos opcionais como orientador/comitê/campus/papel do aluno). Não precisa saber os nomes das colunas de antemão.
+3. **Confirmação** (`POST /api/importacoes/projetos/{loteId}/confirmar`): o backend reagrupa as linhas pela coluna-chave (uma por aluno do mesmo trabalho vira autor/coautor do mesmo `Projeto`), resolve comitê/campus/instituição pelo nome (mesma lógica de **Avaliadores**/**Projetos**) e devolve o resultado por trabalho (importado, erro ou duplicado); a lista de projetos é atualizada automaticamente ao voltar.
+
+Só CSV é suportado por enquanto (`.xlsx`/`.xls` são rejeitados com uma mensagem pedindo pra exportar como CSV antes). Integração de verdade com a API do Sigaa (webhook/API puxando os dados direto, sem passar por arquivo) continua não existindo.
 
 ## Não existe envio de e-mail de verdade
 
 O cadastro de avaliador gera uma senha padrão, mas o aviso ao avaliador fica só no console do backend (`ConsoleEmailService` — ver `backend/README.md`), não é enviado de verdade. Por isso a tela de **Avaliadores** mostra a senha padrão na própria resposta do cadastro, pra você copiar e repassar ao avaliador manualmente até existir um provedor de e-mail configurado.
-
-## Importação de projetos por planilha
-
-`/admin/importacao` (`src/api/importacoes.ts`) importa vários projetos de uma vez a partir de um CSV de "aluno x trabalho" cujas colunas não são conhecidas de antemão (não existe uma planilha-padrão do Sigaa ainda) — fluxo em 3 passos:
-
-1. **Upload** (`POST /api/importacoes/projetos/preview`, multipart): sobe o arquivo pra uma edição; o backend devolve as colunas detectadas no cabeçalho + as primeiras linhas, sem processar nada ainda.
-2. **Mapeamento**: o admin escolhe, por `<select>`, qual coluna do arquivo corresponde a cada campo do sistema (título, nome do aluno, identificador do trabalho — usado pra agrupar várias linhas/alunos num único projeto —, e campos opcionais como orientador/comitê/campus/papel do aluno). Não precisa saber os nomes das colunas de antemão.
-3. **Confirmação** (`POST /api/importacoes/projetos/{loteId}/confirmar`): o backend reagrupa as linhas pela coluna-chave (uma por aluno do mesmo trabalho vira autor/coautor do mesmo `Projeto`), resolve comitê/campus/instituição pelo nome (mesma lógica de **Avaliadores**/**Projetos**) e devolve o resultado por trabalho (importado, erro ou duplicado).
-
-Só CSV é suportado por enquanto (`.xlsx`/`.xls` são rejeitados com uma mensagem pedindo pra exportar como CSV antes). Integração de verdade com a API do Sigaa (webhook/API puxando os dados direto, sem passar por arquivo) continua não existindo.
 
 ## Sessão: 401 derruba login, 403 só mostra o erro
 

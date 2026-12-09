@@ -15,7 +15,6 @@ const NAV_ADMIN: NavItem[] = [
   { to: "/admin/criterios", icon: "sliders", label: "Critérios" },
   { to: "/admin/avaliadores", icon: "userPlus", label: "Avaliadores" },
   { to: "/admin/projetos", icon: "folder", label: "Projetos" },
-  { to: "/admin/importacao", icon: "upload", label: "Importação" },
   { to: "/admin/atribuicoes", icon: "users", label: "Atribuições" },
   { to: "/admin/consolidacao", icon: "chart", label: "Consolidação" },
 ];

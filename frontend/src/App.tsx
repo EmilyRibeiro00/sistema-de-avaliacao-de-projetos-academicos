@@ -12,7 +12,6 @@ import { EdicoesPage } from "./pages/admin/EdicoesPage";
 import { CriteriosPage } from "./pages/admin/CriteriosPage";
 import { AvaliadoresPage } from "./pages/admin/AvaliadoresPage";
 import { ProjetosAdminPage } from "./pages/admin/ProjetosPage";
-import { ImportacaoPage } from "./pages/admin/ImportacaoPage";
 import { AtribuicoesPage } from "./pages/admin/AtribuicoesPage";
 import { ConsolidacaoPage } from "./pages/admin/ConsolidacaoPage";
 
@@ -40,7 +39,6 @@ export default function App() {
           <Route path="criterios" element={<CriteriosPage />} />
           <Route path="avaliadores" element={<AvaliadoresPage />} />
           <Route path="projetos" element={<ProjetosAdminPage />} />
-          <Route path="importacao" element={<ImportacaoPage />} />
           <Route path="atribuicoes" element={<AtribuicoesPage />} />
           <Route path="consolidacao" element={<ConsolidacaoPage />} />
         </Route>
