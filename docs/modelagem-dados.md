@@ -76,7 +76,7 @@ Credenciais de login. 1:1 com `Pessoa`. Só existe para quem acessa o sistema (A
 | pessoa_id | FK Pessoa, unique | |
 | senha_hash | string | já vem preenchido no cadastro (senha padrão configurável, `app.auth.senha-padrao-avaliador`) |
 | tipo | enum: ADMIN, AVALIADOR | |
-| status_ativacao | enum: PENDENTE_ATIVACAO, ATIVO, INATIVO | hoje só controla reativação/remoção lógica — **não** bloqueia mais o login (qualquer status diferente de INATIVO consegue logar) |
+| status_ativacao | enum: PENDENTE_ATIVACAO, ATIVO, INATIVO | **não** bloqueia o login (qualquer status diferente de INATIVO consegue logar); avaliador nasce `PENDENTE_ATIVACAO` e vira `ATIVO` quando é vinculado a uma edição pela primeira vez (`EdicaoAvaliadorService.vincular` — ponto em que comitê/campus ficam definidos); `INATIVO` é reservado pra remoção lógica |
 | precisa_trocar_senha | boolean, default false (`V9`) | força a troca de senha no próximo acesso; limpo quando o usuário troca a senha |
 | comite_id | FK Comite, nullable | comitê do avaliador — **fixo**, vale em todas as edições em que participar; `CHECK chk_usuario_avaliador_comite` exige preenchido se `tipo=AVALIADOR` e `status_ativacao=ATIVO` |
 | created_at / updated_at | timestamp | |
@@ -299,5 +299,6 @@ Resultado por trabalho/projeto dentro do lote — essencial para o admin ver *qu
 - **Cadastro manual de projeto**: `ProjetoService` recusa edição encerrada e `sigaa_id` duplicado na mesma edição (gera um próprio se não vier nenhum); resolve comitê/campus/instituição pelo nome via `CatalogoService`, e a pessoa do autor por CPF via `buscarOuCriarPessoa` — mesmo método usado pela importação.
 - **Importação de projetos por planilha**: `ImportacaoProjetoService` agrupa as linhas do CSV pela coluna-chave escolhida pelo admin (um grupo = um `Projeto`, primeira linha = `AUTOR`, demais = `COAUTOR` por padrão); grava um `ImportacaoItem` por grupo. Dedup de pessoa só por CPF — sem CPF na origem, mesmo nome gera `Pessoa` duplicada (limitação conhecida).
 - **Senha padrão e troca obrigatória**: `Usuario.senha_hash` já nasce preenchido no cadastro; `precisa_trocar_senha=true` força a troca no primeiro acesso, via `AuthService.trocarSenha`.
+- **Ativação do avaliador**: `status_ativacao` nasce `PENDENTE_ATIVACAO` no cadastro e vira `ATIVO` em `EdicaoAvaliadorService.vincular`, junto com a definição do comitê/campus — não depende de troca de senha nem de login.
 - **Remoção lógica**: `Edicao.ativo`, `Criterio.ativo`, `Projeto.ativo` (`V8`) e `Usuario.status_ativacao=INATIVO`/`EdicaoAvaliador.status=INATIVO` (reaproveitados, sem coluna nova) — "remover" nunca apaga a linha.
 - **Comitê/campus de todo avaliador ativo**: `CHECK chk_usuario_avaliador_comite` e `CHECK chk_edicao_avaliador_ativo_campus` — um avaliador não fica silenciosamente inelegível por falta desses campos; o banco rejeita.

@@ -5,6 +5,7 @@ import com.avaliacao.sistema.entity.Comite;
 import com.avaliacao.sistema.entity.EdicaoAvaliador;
 import com.avaliacao.sistema.entity.Usuario;
 import com.avaliacao.sistema.entity.enums.EdicaoAvaliadorStatus;
+import com.avaliacao.sistema.entity.enums.UsuarioStatusAtivacao;
 import com.avaliacao.sistema.entity.enums.UsuarioTipo;
 import com.avaliacao.sistema.exception.EntidadeNaoEncontradaException;
 import com.avaliacao.sistema.exception.RegraNegocioException;
@@ -53,6 +54,9 @@ public class EdicaoAvaliadorService {
         }
 
         avaliador.setComite(comite);
+        if (avaliador.getStatusAtivacao() != UsuarioStatusAtivacao.ATIVO) {
+            avaliador.setStatusAtivacao(UsuarioStatusAtivacao.ATIVO);
+        }
         usuarioRepository.save(avaliador);
 
         edicaoAvaliadorRepository.findByAvaliadorIdAndStatus(avaliadorId, EdicaoAvaliadorStatus.ATIVO).stream()
