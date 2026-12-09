@@ -1,8 +1,13 @@
 # Modelagem de Dados — SICAC
 
-Stack alvo: Java + Spring Boot (JPA/Hibernate + PostgreSQL, migrations via Flyway).
+Stack: Java 21 + Spring Boot (JPA/Hibernate + PostgreSQL 16, migrations via Flyway — 10 migrations, `V1` a `V10`).
 
-> Projetos não são cadastrados manualmente: chegam via **importação de um JSON exportado do Sigaa**. Avaliadores (professores) também não são cadastrados um a um: chegam via **importação de um arquivo** (lista de professores). O admin cadastra manualmente apenas o que não tem fonte externa (edições, critérios, áreas, mapeamentos, exceções).
+> Este documento foi revisado para refletir o schema **de verdade implementado**, não o plano original de projeto.
+> Duas decisões do plano inicial mudaram ao longo da implementação:
+> - **Avaliadores** não chegam por arquivo importado: o admin cadastra um por um (`POST /api/admin/avaliadores`), já com uma senha padrão e `precisaTrocarSenha=true` — sem link de ativação por e-mail.
+> - **Projetos** não chegam por um JSON exportado do Sigaa (essa integração não existe): podem ser cadastrados manualmente, um de cada vez, **ou** importados em lote a partir de uma planilha CSV de "aluno x trabalho" cujas colunas o admin mapeia na hora (não existe formato fixo vindo do Sigaa) — ver `ImportacaoProjetoService` e `ImportacaoLoteTipo.PROJETOS_ARQUIVO`.
+>
+> Também nasceu no meio do caminho o conceito de **Comitê** e **Campus** (substituindo "área de conhecimento"), porque o evento acontece simultaneamente em vários campi da mesma instituição e um avaliador só avalia projetos do seu próprio comitê *e* do seu próprio campus.
 
 ## Diagrama entidade-relacionamento
 
@@ -10,9 +15,10 @@ Stack alvo: Java + Spring Boot (JPA/Hibernate + PostgreSQL, migrations via Flywa
 erDiagram
     INSTITUICAO ||--o{ PESSOA : possui
     PESSOA ||--o| USUARIO : "tem login"
-    USUARIO }o--o{ AREA_CONHECIMENTO : "especialidade"
+    USUARIO ||--o| COMITE : "pertence a (fixo)"
     USUARIO ||--o{ EDICAO_AVALIADOR : "participa em"
     EDICAO ||--o{ EDICAO_AVALIADOR : habilita
+    EDICAO_AVALIADOR ||--o| CAMPUS : "atua em (por edição)"
     USUARIO ||--o{ ATRIBUICAO : "avalia como"
     USUARIO ||--o{ LOG_AUDITORIA : realiza
 
@@ -20,8 +26,10 @@ erDiagram
     EDICAO ||--o{ PROJETO : contem
     EDICAO ||--o{ IMPORTACAO_LOTE : recebe
 
-    AREA_CONHECIMENTO ||--o{ PROJETO : classifica
-    AREA_CONHECIMENTO_ALIAS }o--o| AREA_CONHECIMENTO : resolve_para
+    COMITE ||--o{ PROJETO : classifica
+    CAMPUS ||--o{ PROJETO : origina
+    COMITE_ALIAS }o--o| COMITE : resolve_para
+    CAMPUS_ALIAS }o--o| CAMPUS : resolve_para
 
     PROJETO ||--o{ PROJETO_DISCENTE : envolve
     PROJETO ||--o{ PROJETO_ORIENTADOR : orientado_por
@@ -43,23 +51,21 @@ erDiagram
 | campo | tipo | obs |
 |---|---|---|
 | id | PK | |
-| nome | string | |
+| nome | string, unique (case-insensitive) | |
 | sigla | string | |
 
 ### Pessoa
-Identidade única de qualquer indivíduo referenciado no sistema (avaliador, orientador, discente, admin). Existir separada de `Usuario` é o que permite (a) checar conflito de interesse mesmo para gente sem login, e (b) casar registros repetidos vindos de importações diferentes (mesmo orientador aparece em vários projetos do Sigaa; mesmo professor pode reaparecer em arquivos de avaliadores de anos diferentes).
+Identidade única de qualquer indivíduo referenciado no sistema (avaliador, orientador, discente, admin). Existir separada de `Usuario` é o que permite (a) checar conflito de interesse mesmo para gente sem login, e (b) casar registros repetidos vindos do cadastro manual ou de uma importação (mesmo orientador aparece em vários projetos importados da mesma planilha).
 
 | campo | tipo | obs |
 |---|---|---|
 | id | PK | |
 | nome | string | |
-| cpf | string, unique, nullable | chave de deduplicação preferencial |
-| matricula | string, nullable | discente — vem do Sigaa |
-| siape | string, nullable | professor/servidor — vem do arquivo de avaliadores |
-| email | string | |
+| cpf | string, unique, nullable | chave de deduplicação — é a **única** usada hoje (`ProjetoService.buscarOuCriarPessoa`); sem CPF na origem, uma pessoa com o mesmo nome em cadastros/linhas diferentes gera registros duplicados (limitação conhecida, não corrigida) |
+| matricula | string, nullable | |
+| siape | string, nullable | |
+| email | string, unique (`V5`) | |
 | instituicao_id | FK Instituicao | dado cadastral, não usado em conflito de interesse |
-
-Dedup na importação: casar por `cpf` se presente; senão por `matricula`/`siape` + `instituicao_id`; se nada bater, criar novo registro.
 
 ### Usuario
 Credenciais de login. 1:1 com `Pessoa`. Só existe para quem acessa o sistema (Admin e Avaliador).
@@ -68,46 +74,68 @@ Credenciais de login. 1:1 com `Pessoa`. Só existe para quem acessa o sistema (A
 |---|---|---|
 | id | PK | |
 | pessoa_id | FK Pessoa, unique | |
-| senha_hash | string, nullable | nulo até o professor definir senha própria |
+| senha_hash | string | já vem preenchido no cadastro (senha padrão configurável, `app.auth.senha-padrao-avaliador`) |
 | tipo | enum: ADMIN, AVALIADOR | |
-| status_ativacao | enum: PENDENTE_ATIVACAO, ATIVO, INATIVO | regra 3 (admin pode desativar) |
-| token_ativacao | string, nullable | gerado na importação, para o link de "definir senha no 1º acesso" |
-| token_ativacao_expira_em | timestamp, nullable | |
+| status_ativacao | enum: PENDENTE_ATIVACAO, ATIVO, INATIVO | hoje só controla reativação/remoção lógica — **não** bloqueia mais o login (qualquer status diferente de INATIVO consegue logar) |
+| precisa_trocar_senha | boolean, default false (`V9`) | força a troca de senha no próximo acesso; limpo quando o usuário troca a senha |
+| comite_id | FK Comite, nullable | comitê do avaliador — **fixo**, vale em todas as edições em que participar; `CHECK chk_usuario_avaliador_comite` exige preenchido se `tipo=AVALIADOR` e `status_ativacao=ATIVO` |
 | created_at / updated_at | timestamp | |
 
-Fluxo de 1º acesso: import cria `Usuario` com `status_ativacao=PENDENTE_ATIVACAO`, `senha_hash=null` e um `token_ativacao` de uso único; e-mail (fora do escopo do banco — serviço de envio) leva o professor a uma tela de "definir senha", que grava `senha_hash` e muda status para `ATIVO`.
+As colunas `token_ativacao`/`token_ativacao_expira_em` do plano original (link de ativação por e-mail) **foram removidas** na `V9` — não existe mais esse fluxo.
 
-### AreaConhecimento
+### Comite
+Substitui o antigo "área de conhecimento". Cada projeto responde a exatamente um comitê; cada avaliador pertence a exatamente um comitê (FK direta em `Usuario`, não mais tabela de junção).
+
 | campo | tipo | obs |
 |---|---|---|
 | id | PK | |
-| nome | string | |
-| area_pai_id | FK self, nullable | hierarquia opcional |
+| nome | string, unique (case-insensitive) | |
+| sigla | string, nullable | |
 
-### AvaliadorArea (N:N)
-Especialidade do avaliador — atributo da pessoa, não da edição (um professor não muda de área a cada ano). Usada no filtro de afinidade da atribuição.
+### ComiteAlias
+Mapeia um texto cru vindo de fora (ex.: planilha de importação) para um `Comite` real.
 
-| campo | tipo |
-|---|---|
-| avaliador_id | FK Usuario |
-| area_id | FK AreaConhecimento |
+| campo | tipo | obs |
+|---|---|---|
+| id | PK | |
+| texto_origem | string, unique | |
+| comite_id | FK Comite, nullable | nulo até um admin mapear a primeira ocorrência |
+
+### Campus
+O local físico do evento (ex.: "Campus Bacanga"), separado de `Instituicao` porque o mesmo evento acontece em vários campi da mesma instituição.
+
+| campo | tipo | obs |
+|---|---|---|
+| id | PK | |
+| nome | string, unique (case-insensitive) | |
+| sigla | string, nullable | |
+
+### CampusAlias
+Mesmo papel do `ComiteAlias`, para strings cruas de campus vindas de importação.
+
+| campo | tipo | obs |
+|---|---|---|
+| id | PK | |
+| texto_origem | string, unique | |
+| campus_id | FK Campus, nullable | |
 
 ### EdicaoAvaliador
-Participação do avaliador **numa edição específica**. Existe porque o arquivo de professores é importado por edição (o pool de avaliadores pode mudar de ano para ano, mesmo que a `Pessoa`/`Usuario` já exista de uma edição anterior).
+Participação do avaliador **numa edição específica**: se está ativo nesta edição, com que limite de carga próprio e em que campus atua. Diferente do comitê (fixo em `Usuario`), o campus pode mudar de uma edição para outra — por isso mora aqui, não em `Usuario`.
 
 | campo | tipo | obs |
 |---|---|---|
 | id | PK | |
 | edicao_id | FK Edicao | |
 | avaliador_id | FK Usuario | |
-| status | enum: ATIVO, INATIVO | admin pode inativar nesta edição sem afetar outras |
+| status | enum: ATIVO, INATIVO | vincular a uma nova edição libera (INATIVO) qualquer outra em que o avaliador estivesse ativo |
 | limite_max_projetos | int, nullable | override do limite global da edição, se precisar |
-| importado_de | FK ImportacaoLote, nullable | rastreabilidade |
+| campus_id | FK Campus, nullable | obrigatório se `status=ATIVO` — `CHECK chk_edicao_avaliador_ativo_campus` |
+| importado_de | FK ImportacaoLote, nullable | rastreabilidade (hoje sem uso real — não há importação de avaliadores) |
 
-Unique `(edicao_id, avaliador_id)`. O pool elegível para sorteio (regra 4) é sempre `EdicaoAvaliador` com `status=ATIVO` na edição ativa, filtrado por `AvaliadorArea`.
+Unique `(edicao_id, avaliador_id)`. O pool elegível para sorteio é sempre `EdicaoAvaliador` com `status=ATIVO` na edição ativa, filtrado por `Usuario.comite_id` **e** `EdicaoAvaliador.campus_id` iguais aos do projeto.
 
 ### Edicao
-Só uma pode estar `ATIVA` por vez (validado em serviço).
+Só uma pode estar `ATIVA` por vez (validado em serviço). Remoção é lógica (`ativo`, `V8`).
 
 | campo | tipo | obs |
 |---|---|---|
@@ -116,13 +144,14 @@ Só uma pode estar `ATIVA` por vez (validado em serviço).
 | ano | int | |
 | status | enum: PLANEJADA, ATIVA, ENCERRADA | |
 | data_abertura / data_fechamento | timestamp | prazo de avaliação |
-| min_avaliadores_por_projeto | int, default 3 | todo projeto precisa de no mínimo 3 avaliadores atribuídos |
+| min_avaliadores_por_projeto | int, default 3 | |
 | limite_max_projetos_por_avaliador | int, nullable | default por edição; pode ser sobrescrito em `EdicaoAvaliador` |
 | limite_divergencia_notas | decimal | threshold para sinalizar divergência |
-| escala_nota_min / escala_nota_max | decimal | default 0/10 |
+| escala_nota_min / escala_nota_max | decimal, default 0/10 | |
+| ativo | boolean, default true (`V8`) | remoção lógica |
 
 ### Criterio
-Configurável por edição.
+Configurável por edição. Remoção é lógica (`ativo`, `V8`).
 
 | campo | tipo | obs |
 |---|---|---|
@@ -131,32 +160,24 @@ Configurável por edição.
 | nome | string | ex: clareza, rigor metodológico, relevância |
 | peso | decimal | |
 | ordem | int | |
-
-### AreaConhecimentoAlias
-O texto/código de área que vem no JSON do Sigaa raramente bate 1:1 com a taxonomia interna (`AreaConhecimento`). Este alias resolve isso sem exigir que o Sigaa fale a mesma linguagem que o nosso sistema.
-
-| campo | tipo | obs |
-|---|---|---|
-| id | PK | |
-| texto_origem | string, unique | valor bruto recebido do Sigaa |
-| area_id | FK AreaConhecimento, nullable | nulo até um admin mapear a primeira ocorrência |
-
-Se `area_id` é nulo, o item de importação correspondente fica pendente (ver `ImportacaoItem`) até o admin mapear — não bloqueia o restante do lote.
+| ativo | boolean, default true (`V8`) | remoção lógica |
 
 ### Projeto
+Remoção é lógica (`ativo`, `V8`).
+
 | campo | tipo | obs |
 |---|---|---|
 | id | PK | |
 | edicao_id | FK Edicao | |
-| sigaa_id | string, unique por edição | identificador externo do Sigaa — permite upsert idempotente em reimportações |
+| sigaa_id | string, unique por edição | identificador externo; gerado automaticamente no cadastro/importação se não vier nenhum |
 | titulo | string | visível ao avaliador |
 | conteudo_tecnico | text | visível ao avaliador |
-| area_id | FK AreaConhecimento, nullable | resolvido via `AreaConhecimentoAlias` |
-| instituicao_id | FK Instituicao | **oculto** ao avaliador |
+| comite_id | FK Comite, nullable | resolvido por nome via `CatalogoService` (alias ou criação) |
+| campus_id | FK Campus, nullable | idem, via `CatalogoService` |
+| instituicao_id | FK Instituicao, nullable | **oculto** ao avaliador |
 | status | enum: SUBMETIDO, EM_AVALIACAO, AVALIADO | derivado |
-| importado_de | FK ImportacaoLote | rastreabilidade |
-
-Reimportação do mesmo `sigaa_id` dentro da mesma edição faz **upsert** (atualiza título/conteúdo/área), nunca duplica o projeto.
+| importado_de | FK ImportacaoLote, nullable | preenchido quando veio da importação por planilha; nulo no cadastro manual |
+| ativo | boolean, default true (`V8`) | remoção lógica |
 
 ### ProjetoDiscente / ProjetoOrientador (N:N)
 Ligam `Projeto` a `Pessoa` com papel. Nunca expostos ao avaliador — usados só pelo admin e pelo motor de conflito de interesse.
@@ -167,12 +188,12 @@ Ligam `Projeto` a `Pessoa` com papel. Nunca expostos ao avaliador — usados só
 | pessoa_id | FK Pessoa |
 | papel (só em ProjetoDiscente) | enum: AUTOR, COAUTOR |
 
-- Um projeto tem **exatamente um** `AUTOR` e pode ter quantos `COAUTOR` forem necessários — garantido por índice único parcial (`uk_projeto_discente_um_autor`, `WHERE papel = 'AUTOR'`); "pelo menos um autor" fica a cargo da validação de serviço no momento da importação.
+- Um projeto tem **exatamente um** `AUTOR` e pode ter quantos `COAUTOR` forem necessários — garantido por índice único parcial (`uk_projeto_discente_um_autor`, `WHERE papel = 'AUTOR'`).
 - Um projeto pode ter **mais de um** `ProjetoOrientador` — sem limite, é N:N puro.
-- Uma mesma `Pessoa` pode orientar vários projetos (`ProjetoOrientador` não é exclusivo por pessoa) e, se também tiver `Usuario` como avaliador, pode avaliar projetos **diferentes** dos que orienta — o conflito de interesse (regra 4.2) só bloqueia a combinação orientador↔projeto específico, não a pessoa como um todo.
+- O conflito de interesse (sorteio automático e reatribuição manual) bloqueia a combinação orientador/coautor↔projeto específico, não a pessoa como um todo — a mesma pessoa pode orientar o Projeto A e avaliar o Projeto B.
 
 ### Atribuicao
-Vínculo avaliador↔projeto. Unicidade `(projeto_id, avaliador_id)` para status ATIVA. Um mesmo avaliador pode ter `Atribuicao` ativa em vários projetos ao mesmo tempo — o único teto é o `limite_max_projetos_por_avaliador` (configurável por edição, ver `EdicaoAvaliador`), não um limite fixo de "um projeto por avaliador".
+Vínculo avaliador↔projeto. Unicidade `(projeto_id, avaliador_id)` **entre as ATIVA** (`uk_atribuicao_ativa`, índice parcial). Um mesmo avaliador pode ter `Atribuicao` ativa em vários projetos ao mesmo tempo — o teto é o `limite_max_projetos_por_avaliador`/`EdicaoAvaliador.limite_max_projetos`, não um limite fixo de "um projeto por avaliador".
 
 | campo | tipo | obs |
 |---|---|---|
@@ -193,13 +214,13 @@ Vínculo avaliador↔projeto. Unicidade `(projeto_id, avaliador_id)` para status
 | id | PK | |
 | atribuicao_id | FK Atribuicao, unique | |
 | status | enum: RASCUNHO, ENVIADA | |
-| nota_final | decimal, nullable | calculada pelo sistema, não editável |
+| nota_final | decimal, nullable | calculada pelo servidor a partir de `AvaliacaoNota × Criterio.peso`; nunca aceita como input direto |
 | data_envio | timestamp, nullable | |
 | reaberta_em | timestamp, nullable | |
 | reaberta_por | FK Usuario, nullable | só admin |
 | motivo_reabertura | text, nullable | obrigatório quando reaberta |
 
-`Avaliacao.nota_final` é a nota **do parecer individual** de um avaliador (média ponderada dos critérios). A **nota do projeto** é outra coisa — é a média aritmética simples das `Avaliacao.nota_final` de todos os avaliadores atribuídos que já enviaram (regra: mínimo 3 por projeto). Não existe coluna `Projeto.nota_final`: é calculada em serviço a partir de `Atribuicao (status=ATIVA) → Avaliacao (status=ENVIADA)`, do mesmo jeito que o status "avaliado" do projeto (regra 7.1) — se fosse persistida, uma reabertura de avaliação (regra 6.4) deixaria o valor salvo desatualizado até alguém lembrar de recalcular.
+`Avaliacao.nota_final` é a nota do parecer **individual** de um avaliador. A nota **do projeto** (consolidação) é calculada à parte, em serviço, como a média aritmética das `Avaliacao.nota_final` de todos os avaliadores atribuídos que já enviaram — não existe coluna `Projeto.nota_final` persistida, pra uma reabertura de avaliação nunca deixar um valor salvo desatualizado.
 
 ### AvaliacaoNota
 | campo | tipo | obs |
@@ -207,7 +228,7 @@ Vínculo avaliador↔projeto. Unicidade `(projeto_id, avaliador_id)` para status
 | id | PK | |
 | avaliacao_id | FK Avaliacao | |
 | criterio_id | FK Criterio | |
-| nota | decimal | validada contra escala da edição |
+| nota | decimal | validada contra a escala da edição |
 
 Unique `(avaliacao_id, criterio_id)`.
 
@@ -225,7 +246,7 @@ Unique `(avaliacao_id, criterio_id)`.
 ## Entidades de integração/importação
 
 ### IntegracaoCredencial
-Credencial de serviço (API key) para chamadas máquina-a-máquina — cobre tanto "Sigaa chama nosso webhook" quanto qualquer outro processo automatizado. Upload manual pelo admin usa a sessão dele normalmente e não precisa disso.
+Credencial de serviço (API key) para uma eventual integração máquina-a-máquina — **reservada para quando existir** uma integração direta com o Sigaa (webhook/API); hoje nenhum controller usa esta entidade, porque a importação implementada é por upload manual de planilha, que usa a sessão normal do admin.
 
 | campo | tipo | obs |
 |---|---|---|
@@ -236,47 +257,47 @@ Credencial de serviço (API key) para chamadas máquina-a-máquina — cobre tan
 | criado_em / ultimo_uso_em | timestamp | |
 
 ### ImportacaoLote
-Registro de cada importação — seja o JSON de projetos do Sigaa, seja o arquivo de avaliadores. Mantém o payload bruto para reprocessamento/auditoria.
+Registro de cada lote de importação. Hoje usado de verdade só para o tipo `PROJETOS_ARQUIVO` (planilha CSV de projetos); `AVALIADORES_ARQUIVO` e `PROJETOS_SIGAA` continuam só modelados, sem nenhum controller que os use (não existe importação de avaliadores por arquivo, nem integração direta com o Sigaa).
 
 | campo | tipo | obs |
 |---|---|---|
 | id | PK | |
-| tipo | enum: PROJETOS_SIGAA, AVALIADORES_ARQUIVO | |
+| tipo | enum: PROJETOS_SIGAA, PROJETOS_ARQUIVO, AVALIADORES_ARQUIVO | só `PROJETOS_ARQUIVO` tem uso real hoje |
 | edicao_id | FK Edicao | |
-| origem | enum: WEBHOOK, UPLOAD_MANUAL | |
-| payload_bruto_ref | string | caminho/chave do arquivo original guardado (object storage), não o conteúdo inline |
+| origem | enum: WEBHOOK, UPLOAD_MANUAL | sempre `UPLOAD_MANUAL` na prática atual |
+| payload_bruto_ref | string, nullable | campo do plano original (referência a arquivo em object storage) — não usado pelo fluxo atual |
 | status | enum: RECEBIDO, PROCESSANDO, CONCLUIDO, CONCLUIDO_COM_ERROS, FALHOU | |
 | total_itens / total_sucesso / total_erro | int | |
 | iniciado_em / concluido_em | timestamp | |
-| usuario_id | FK Usuario, nullable | quem fez upload manual |
-| credencial_id | FK IntegracaoCredencial, nullable | se via webhook |
+| usuario_id | FK Usuario, nullable | quem fez o upload |
+| credencial_id | FK IntegracaoCredencial, nullable | sem uso real hoje (nenhuma importação passa por credencial de integração) |
+| nome_arquivo | string, nullable (`V10`) | nome do CSV enviado |
+| conteudo_arquivo | text, nullable (`V10`) | conteúdo bruto do CSV, guardado entre o preview e a confirmação do mapeamento de colunas — arquivo pequeno (planilha de texto), sem necessidade de object storage externo |
 
 ### ImportacaoItem
-Resultado por registro dentro do lote — essencial para o admin ver *quais* linhas/projetos falharam e por quê, sem precisar que o lote inteiro seja tudo-ou-nada.
+Resultado por trabalho/projeto dentro do lote — essencial para o admin ver *quais* linhas falharam e por quê, sem o lote inteiro ser tudo-ou-nada.
 
 | campo | tipo | obs |
 |---|---|---|
 | id | PK | |
 | lote_id | FK ImportacaoLote | |
-| referencia_externa | string | id do projeto no Sigaa, ou linha/identificador no arquivo |
-| status | enum: SUCESSO, ERRO, IGNORADO_DUPLICADO, PENDENTE_MAPEAMENTO | `PENDENTE_MAPEAMENTO` = área sem alias resolvido |
+| referencia_externa | string | o valor da coluna-chave de agrupamento daquele trabalho |
+| status | enum: SUCESSO, ERRO, IGNORADO_DUPLICADO, PENDENTE_MAPEAMENTO | `ERRO` cobre tanto linha sem chave de agrupamento quanto falha de validação |
 | mensagem_erro | text, nullable | |
-| entidade_resultante_id | bigint, nullable | id do `Projeto`/`Usuario` criado ou atualizado |
+| entidade_resultante_id | bigint, nullable | id do `Projeto` criado |
 
 ## Mapeamento regra → schema
 
-- **Avaliador só vê projetos atribuídos** (regra 1): query sempre filtrada por `Atribuicao.avaliador_id = usuário logado`.
-- **Avaliação cega** (regra 5): projeção/DTO separada por perfil — endpoint do avaliador nunca faz join com `ProjetoDiscente`/`ProjetoOrientador`/`Instituicao`.
-- **Conflito de interesse** (regra 4.2, 8): avaliador excluído do pool se `Pessoa.id` dele aparecer em `ProjetoOrientador` (é o orientador) **ou** em `ProjetoDiscente` (é coautor) do projeto. Checagem de mesma instituição foi descartada por decisão do usuário — simplifica o motor e evita excluir avaliadores válidos só por estarem na mesma instituição do projeto. Decisão de exclusão do pool vai para `LogAuditoria`.
-- **Edição única ativa** (regra 2): validação de serviço antes de marcar `Edicao` como ATIVA.
-- **Sem reaproveitamento entre edições** (regra 2): `Avaliacao` só existe pendurada em `Atribuicao → Projeto → Edicao`; sem mecanismo de cópia.
-- **Nota final calculada** (regra 6.3): recalculada no servidor a partir de `AvaliacaoNota × Criterio.peso`; nunca aceita como input direto.
-- **Projeto "avaliado"** (regra 7.1): status derivado — todas as `Atribuicao` ATIVAS do projeto têm `Avaliacao.status = ENVIADA`.
-- **Mínimo de 3 avaliadores por projeto**: `Edicao.min_avaliadores_por_projeto` (default 3) é o N usado no sorteio (Fase 5 do plano); projeto com menos de 3 `Atribuicao` ATIVA fica sinalizado como atribuição incompleta.
-- **Nota do projeto = média das avaliações**: calculada em serviço como a média aritmética de `Avaliacao.nota_final` de todas as `Atribuicao` ATIVA com `Avaliacao.status = ENVIADA` do projeto — não confundir com `Avaliacao.nota_final`, que é a nota de um parecer individual.
-- **Um autor, N coautores, N orientadores**: `uk_projeto_discente_um_autor` garante no máximo um `AUTOR` por projeto no banco; `COAUTOR` e `ProjetoOrientador` são N:N sem limite superior.
-- **Avaliador avalia vários projetos / orientador avalia projeto alheio**: nenhuma constraint limita `Atribuicao` a um projeto por avaliador; o conflito de interesse (regra 4.2) compara `Pessoa.id` **por projeto específico**, então a mesma pessoa pode orientar o Projeto A e avaliar o Projeto B sem problema.
-- **Importação idempotente do Sigaa**: upsert por `Projeto.sigaa_id` dentro da edição — reenviar o mesmo JSON não duplica.
-- **Área não reconhecida não trava o lote**: fica `ImportacaoItem.status = PENDENTE_MAPEAMENTO`; depois que o admin resolve o `AreaConhecimentoAlias`, o item pode ser reprocessado isoladamente.
-- **Pool de sorteio depende da edição** (regra 4.1): filtro sempre passa por `EdicaoAvaliador (edicao_id, status=ATIVO)`, não só por `AvaliadorArea` (que é global à pessoa).
-- **1º acesso do avaliador importado**: `Usuario.status_ativacao=PENDENTE_ATIVACAO` + `token_ativacao` até ele definir senha — nunca chega com senha pronta.
+- **Avaliador só vê projetos atribuídos**: query sempre filtrada por `Atribuicao.avaliador_id = usuário logado`.
+- **Avaliação cega**: projeção/DTO separada por perfil — endpoint do avaliador nunca faz join com `ProjetoDiscente`/`ProjetoOrientador`/`Instituicao`.
+- **Conflito de interesse**: avaliador excluído do pool se `Pessoa.id` dele aparecer em `ProjetoOrientador` (é o orientador) **ou** em `ProjetoDiscente` (é autor/coautor) do projeto.
+- **Elegibilidade por comitê e campus**: pool do sorteio (automático e reatribuição manual) é sempre `Usuario.comite_id = Projeto.comite_id` **e** `EdicaoAvaliador.campus_id = Projeto.campus_id`, com `EdicaoAvaliador.status=ATIVO` na edição do projeto.
+- **Edição única ativa**: validação de serviço antes de marcar `Edicao` como ATIVA.
+- **Nota final calculada**: recalculada no servidor a partir de `AvaliacaoNota × Criterio.peso`; nunca aceita como input direto.
+- **Projeto "avaliado"**: status derivado — todas as `Atribuicao` ATIVAS do projeto têm `Avaliacao.status = ENVIADA`.
+- **Um autor, N coautores, N orientadores**: `uk_projeto_discente_um_autor` garante no máximo um `AUTOR` por projeto; `COAUTOR` e `ProjetoOrientador` são N:N sem limite superior.
+- **Cadastro manual de projeto**: `ProjetoService` recusa edição encerrada e `sigaa_id` duplicado na mesma edição (gera um próprio se não vier nenhum); resolve comitê/campus/instituição pelo nome via `CatalogoService`, e a pessoa do autor por CPF via `buscarOuCriarPessoa` — mesmo método usado pela importação.
+- **Importação de projetos por planilha**: `ImportacaoProjetoService` agrupa as linhas do CSV pela coluna-chave escolhida pelo admin (um grupo = um `Projeto`, primeira linha = `AUTOR`, demais = `COAUTOR` por padrão); grava um `ImportacaoItem` por grupo. Dedup de pessoa só por CPF — sem CPF na origem, mesmo nome gera `Pessoa` duplicada (limitação conhecida).
+- **Senha padrão e troca obrigatória**: `Usuario.senha_hash` já nasce preenchido no cadastro; `precisa_trocar_senha=true` força a troca no primeiro acesso, via `AuthService.trocarSenha`.
+- **Remoção lógica**: `Edicao.ativo`, `Criterio.ativo`, `Projeto.ativo` (`V8`) e `Usuario.status_ativacao=INATIVO`/`EdicaoAvaliador.status=INATIVO` (reaproveitados, sem coluna nova) — "remover" nunca apaga a linha.
+- **Comitê/campus de todo avaliador ativo**: `CHECK chk_usuario_avaliador_comite` e `CHECK chk_edicao_avaliador_ativo_campus` — um avaliador não fica silenciosamente inelegível por falta desses campos; o banco rejeita.
