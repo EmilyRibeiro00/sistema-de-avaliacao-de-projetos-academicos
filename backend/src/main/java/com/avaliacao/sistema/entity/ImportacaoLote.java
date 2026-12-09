@@ -63,4 +63,10 @@ public class ImportacaoLote {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "credencial_id")
     private IntegracaoCredencial credencial;
+
+    private String nomeArquivo;
+
+    // Conteúdo bruto do CSV enviado, guardado até a confirmação do mapeamento de colunas (ver
+    // ImportacaoProjetoService) — não precisa de blob storage externo, o arquivo é pequeno (planilha de texto).
+    private String conteudoArquivo;
 }

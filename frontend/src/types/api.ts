@@ -170,6 +170,55 @@ export interface VincularAvaliadorCommand {
   limiteMaxProjetos?: number;
 }
 
+// Importação de projetos a partir de uma planilha (CSV) cujas colunas não são conhecidas de antemão:
+// upload -> preview (colunas detectadas) -> admin mapeia cada campo pra uma coluna -> confirmar.
+export interface ImportacaoPreviewResponse {
+  loteId: number;
+  nomeArquivo: string;
+  colunas: string[];
+  linhasPreview: Record<string, string>[];
+  totalLinhas: number;
+}
+
+// Nome das colunas (como vieram no cabeçalho do arquivo) que correspondem a cada campo do sistema.
+// chaveAgrupamento é a coluna que identifica o trabalho — várias linhas com o mesmo valor viram um
+// único Projeto, uma por aluno (autor na primeira linha do grupo, coautor no resto, a menos que
+// alunoPapel esteja mapeado).
+export interface ImportacaoMapeamentoCommand {
+  chaveAgrupamento: string;
+  titulo: string;
+  alunoNome: string;
+  conteudoTecnico?: string;
+  alunoEmail?: string;
+  alunoCpf?: string;
+  alunoPapel?: string;
+  orientadorNome?: string;
+  comiteNome?: string;
+  campusNome?: string;
+  instituicaoNome?: string;
+  sigaaId?: string;
+}
+
+export type StatusImportacaoItem = "SUCESSO" | "ERRO" | "IGNORADO_DUPLICADO" | "PENDENTE_MAPEAMENTO";
+
+export interface ImportacaoItemResponse {
+  id: number;
+  referenciaExterna: string;
+  status: StatusImportacaoItem;
+  mensagemErro: string | null;
+  entidadeResultanteId: number | null;
+}
+
+export interface ImportacaoResultadoResponse {
+  loteId: number;
+  nomeArquivo: string;
+  status: string;
+  totalItens: number;
+  totalSucesso: number;
+  totalErro: number;
+  itens: ImportacaoItemResponse[];
+}
+
 export type StatusEdicaoAvaliador = "ATIVO" | "INATIVO";
 
 export interface ParticipacaoResponse {

@@ -39,6 +39,27 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+// Upload multipart (ex.: CSV de importação): sem Content-Type manual, o fetch gera o boundary sozinho.
+async function requestForm<T>(path: string, formData: FormData): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const response = await fetch(`${API_URL}${path}`, { method: "POST", body: formData, headers });
+
+  if (token && response.status === 401) {
+    clearSession();
+    window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA));
+  }
+
+  if (!response.ok) {
+    const mensagem = await extrairMensagemDeErro(response);
+    throw new ApiError(response.status, mensagem);
+  }
+
+  return (await response.json()) as T;
+}
+
 async function extrairMensagemDeErro(response: Response): Promise<string> {
   try {
     const body = await response.json();
@@ -56,4 +77,5 @@ export const api = {
   put: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: "PUT", body: body === undefined ? undefined : JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  postForm: <T>(path: string, formData: FormData) => requestForm<T>(path, formData),
 };

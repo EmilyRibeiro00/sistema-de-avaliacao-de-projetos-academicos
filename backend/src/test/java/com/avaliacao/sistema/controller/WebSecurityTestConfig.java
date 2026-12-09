@@ -28,6 +28,7 @@ public class WebSecurityTestConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/auth/**").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .requestMatchers("/api/importacoes/**").hasRole("ADMIN")
                 .requestMatchers("/api/avaliador/**").hasRole("AVALIADOR")
                 .anyRequest().authenticated())
             // Mesma distinção 401 (sem autenticação) x 403 (autenticado, papel errado) do SecurityConfig

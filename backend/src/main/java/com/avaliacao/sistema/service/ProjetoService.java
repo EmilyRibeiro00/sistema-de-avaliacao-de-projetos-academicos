@@ -58,7 +58,7 @@ public class ProjetoService {
         projeto.setStatus(ProjetoStatus.SUBMETIDO);
         Projeto salvo = projetoRepository.save(projeto);
 
-        Pessoa autor = buscarOuCriarAutor(cmd.autorNome(), cmd.autorEmail(), cmd.autorCpf());
+        Pessoa autor = buscarOuCriarPessoa(cmd.autorNome(), cmd.autorEmail(), cmd.autorCpf());
         ProjetoDiscente discente = new ProjetoDiscente();
         discente.setProjeto(salvo);
         discente.setPessoa(autor);
@@ -101,7 +101,8 @@ public class ProjetoService {
     }
 
     // Reaproveita a Pessoa pelo CPF se já existir (ex.: mesmo autor em outro projeto); senão cria uma nova.
-    private Pessoa buscarOuCriarAutor(String nome, String email, String cpf) {
+    // Público porque ImportacaoProjetoService também precisa (coautores/orientador vindos da planilha).
+    public Pessoa buscarOuCriarPessoa(String nome, String email, String cpf) {
         if (cpf != null && !cpf.isBlank()) {
             var existente = pessoaRepository.findByCpf(cpf.trim());
             if (existente.isPresent()) {

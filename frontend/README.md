@@ -23,11 +23,11 @@ src/
 ├── layouts/AppLayout.tsx  # sidebar única, com os itens de navegação do papel logado
 └── pages/
     ├── auth/            # Login, Trocar senha
-    ├── admin/            # Edições, Critérios, Avaliadores, Projetos, Importação*, Atribuições, Consolidação
+    ├── admin/            # Edições, Critérios, Avaliadores, Projetos, Importação, Atribuições, Consolidação
     └── avaliador/        # Meus projetos, Avaliação (rascunho/envio)
 ```
 
-\* **Importação** é tela-placeholder: a navegação e o formulário existem, mas não chamam nenhuma API — é o caminho reservado para quando o backend expuser a importação de projetos do Sigaa (ver "Telas reservadas" abaixo). As demais já chamam a API de verdade.
+Todas as telas chamam a API de verdade, inclusive **Importação** (upload de CSV → mapeamento de colunas → confirmação).
 
 ## Rodando localmente
 
@@ -65,15 +65,21 @@ Nada disso é simulado com mock: é exatamente o que a API de hoje sustenta.
 
 ## Projetos
 
-`/admin/projetos` lista os projetos cadastrados e permite cadastrar um novo manualmente numa edição — título, conteúdo técnico, comitê, campus, instituição e autor (reaproveitados pelo nome/CPF se já existirem, como em **Avaliadores**). Não é a importação do Sigaa (ver **Importação** abaixo); é só o jeito de ter um projeto de teste pra sortear e consolidar sem inserir nada no banco. O ID devolvido na resposta é o que você usa depois em **Atribuições** e **Consolidação**.
+`/admin/projetos` lista os projetos cadastrados e permite cadastrar um novo manualmente numa edição — título, conteúdo técnico, comitê, campus, instituição e autor (reaproveitados pelo nome/CPF se já existirem, como em **Avaliadores**). Pra cadastrar vários de uma vez a partir de uma planilha, ver **Importação** abaixo. O ID devolvido na resposta é o que você usa depois em **Atribuições** e **Consolidação**.
 
 ## Não existe envio de e-mail de verdade
 
 O cadastro de avaliador gera uma senha padrão, mas o aviso ao avaliador fica só no console do backend (`ConsoleEmailService` — ver `backend/README.md`), não é enviado de verdade. Por isso a tela de **Avaliadores** mostra a senha padrão na própria resposta do cadastro, pra você copiar e repassar ao avaliador manualmente até existir um provedor de e-mail configurado.
 
-## Telas reservadas (sem endpoint ainda)
+## Importação de projetos por planilha
 
-- **Importação** (`/admin/importacao`): formulário pra importar projetos de uma fonte externa (Sigaa), com edição de destino (esse campo já é real, puxa de `GET /api/admin/edicoes`), URL e token. O modelo já tem `ImportacaoLote`/`ImportacaoItem`, mas nenhum controller chama uma API externa ainda — o `onSubmit` dessa página é o único ponto a trocar quando esse endpoint existir, por uma chamada em `src/api/`, no mesmo padrão dos outros recursos.
+`/admin/importacao` (`src/api/importacoes.ts`) importa vários projetos de uma vez a partir de um CSV de "aluno x trabalho" cujas colunas não são conhecidas de antemão (não existe uma planilha-padrão do Sigaa ainda) — fluxo em 3 passos:
+
+1. **Upload** (`POST /api/importacoes/projetos/preview`, multipart): sobe o arquivo pra uma edição; o backend devolve as colunas detectadas no cabeçalho + as primeiras linhas, sem processar nada ainda.
+2. **Mapeamento**: o admin escolhe, por `<select>`, qual coluna do arquivo corresponde a cada campo do sistema (título, nome do aluno, identificador do trabalho — usado pra agrupar várias linhas/alunos num único projeto —, e campos opcionais como orientador/comitê/campus/papel do aluno). Não precisa saber os nomes das colunas de antemão.
+3. **Confirmação** (`POST /api/importacoes/projetos/{loteId}/confirmar`): o backend reagrupa as linhas pela coluna-chave (uma por aluno do mesmo trabalho vira autor/coautor do mesmo `Projeto`), resolve comitê/campus/instituição pelo nome (mesma lógica de **Avaliadores**/**Projetos**) e devolve o resultado por trabalho (importado, erro ou duplicado).
+
+Só CSV é suportado por enquanto (`.xlsx`/`.xls` são rejeitados com uma mensagem pedindo pra exportar como CSV antes). Integração de verdade com a API do Sigaa (webhook/API puxando os dados direto, sem passar por arquivo) continua não existindo.
 
 ## Sessão: 401 derruba login, 403 só mostra o erro
 
@@ -81,6 +87,6 @@ O cadastro de avaliador gera uma senha padrão, mas o aviso ao avaliador fica s�
 
 ## Status atual
 
-208 testes automatizados cobrem o backend (ver `backend/README.md`); este frontend ainda não tem testes próprios. Build de produção (`npm run build`) e `npx tsc --noEmit` passam limpos.
+228 testes automatizados cobrem o backend (ver `backend/README.md`); este frontend ainda não tem testes próprios. Build de produção (`npm run build`) e `npx tsc --noEmit` passam limpos.
 
 O ciclo completo foi validado de ponta a ponta contra a API real, não só por camada isolada: cadastrar avaliador → avaliador loga com a senha padrão, é forçado a `/trocar-senha` e troca → vincular avaliador a uma edição (comitê + campus) → cadastrar projeto na mesma edição/comitê/campus → sortear avaliadores (achou o avaliador vinculado) → logar como avaliador (já com a senha nova, sem forçar troca de novo) → ver o projeto em "Meus projetos" → enviar a avaliação → admin ver a nota na consolidação. Repetido com um segundo avaliador na mesma edição/comitê/campus, pra validar o sorteio e a consolidação com mais de um parecer. Cada um desses passos corresponde a uma tela real deste frontend.
