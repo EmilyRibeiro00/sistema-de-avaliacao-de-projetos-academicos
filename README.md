@@ -8,7 +8,7 @@ Regras de negócio completas e o raciocínio por trás delas: [docs/modelagem-da
 
 ```
 projeto_lab_prog/
-├── docker-compose.yml     # sobe banco (+ backend/frontend, ver observação abaixo)
+├── docker-compose.yml     # sobe banco + backend + frontend (ver "Passo a passo para rodar")
 ├── docs/                  # modelagem de dados, plano de implementação, prompt do Figma AI
 ├── diagrams/              # diagrama de casos de uso e de classes (Mermaid)
 ├── backend/               # API Spring Boot (Java 21) — 20 entidades, auth JWT por role, serviços, controllers, testes
@@ -17,9 +17,27 @@ projeto_lab_prog/
 
 ## Passo a passo para rodar
 
-> **Nota sobre o Docker Compose**: o `backend/` ainda não tem `Dockerfile` (existia em um layout anterior do repositório e não foi recriado após a reorganização). `docker compose up` sobe o banco normalmente, mas o serviço `backend` falha ao buildar até esse Dockerfile voltar a existir. Por isso o caminho testado e garantido hoje é **banco via Docker + backend via Maven + frontend via npm**, abaixo.
+Duas formas de rodar: tudo via Docker Compose (mais simples) ou banco via Docker + backend/frontend nativos (mais rápido pra iterar, com hot-reload de verdade).
 
-### 1. Banco de dados (Docker)
+### Via Docker Compose completo
+
+```bash
+docker compose up -d --build
+```
+
+| Serviço | Container | URL |
+|---|---|---|
+| Banco (Postgres 16) | `sispac-postgres` | porta host **5433** |
+| Backend (API) | `sispac-backend` | http://localhost:8080 |
+| Frontend | `sispac-frontend` | http://localhost:5173 |
+
+O backend builda em dois estágios (Maven + Java 21 → runtime JRE 21, ver [backend/Dockerfile](backend/Dockerfile)) e já sobe com o Flyway aplicando o schema e semeando o usuário admin. O frontend roda em modo dev dentro do container, com o código-fonte montado por bind mount — editar arquivos em `frontend/src` recarrega na hora, sem rebuild de imagem.
+
+### Via banco no Docker + backend/frontend nativos
+
+Alternativa pra quem já tem Java 21/Maven e Node instalados e quer o ciclo de dev mais rápido:
+
+#### 1. Banco de dados (Docker)
 
 Só o Postgres precisa de Docker:
 
@@ -29,7 +47,7 @@ docker compose up -d db
 
 Sobe `sispac-postgres` na porta **5433** do host (evita colidir com um Postgres nativo já usando a 5432).
 
-### 2. Backend (Java 21 + Maven)
+#### 2. Backend (Java 21 + Maven)
 
 ```bash
 cd backend
@@ -38,7 +56,7 @@ mvn spring-boot:run
 
 Espera aparecer `Tomcat started on port 8080` no log. O Flyway aplica o schema e semeia o usuário admin automaticamente — não precisa rodar nada manual no banco. Detalhes dos endpoints, serviços e testes: [backend/README.md](backend/README.md).
 
-### 3. Frontend (Node)
+#### 3. Frontend (Node)
 
 ```bash
 cd frontend
@@ -51,24 +69,24 @@ Abre em `http://localhost:5173`. Por padrão ele chama a API em `http://localhos
 ### Para parar tudo
 
 ```bash
-# Ctrl+C no terminal do backend e do frontend, depois:
+# Se estiver rodando via Docker Compose completo:
+docker compose down         # mantém os dados do Postgres (down -v apaga)
+
+# Se estiver rodando backend/frontend nativos, Ctrl+C nos dois terminais e depois:
 docker compose stop db      # mantém os dados do Postgres
 docker compose down -v      # ou isso, se quiser apagar os dados também
 ```
 
-### Via Docker Compose completo (quando o `backend/Dockerfile` existir)
+## Dump do banco de dados
+
+[docs/dump-sicac.sql](docs/dump-sicac.sql) é um dump completo (schema + dados) gerado com `pg_dump` a partir do banco só com as migrations do Flyway aplicadas — ou seja, o mesmo estado que `docker compose up -d db` + Flyway produzem do zero (schema das 20 entidades + o único usuário seed, o admin). Pra restaurar num Postgres novo:
 
 ```bash
-docker compose up -d --build
+createdb -U <usuario> avaliacao
+psql -U <usuario> -d avaliacao -f docs/dump-sicac.sql
 ```
 
-| Serviço | Container | URL |
-|---|---|---|
-| Banco (Postgres 16) | `sispac-postgres` | porta host **5433** |
-| Backend (API) | `sispac-backend` | http://localhost:8080 |
-| Frontend | `sispac-frontend` | http://localhost:5173 |
-
-O frontend roda em modo dev dentro do container, com o código-fonte montado por bind mount — editar arquivos em `frontend/src` recarrega na hora, sem rebuild de imagem.
+Não é um dump com dados de demonstração (projetos, avaliadores, edições) — isso o próprio fluxo do sistema gera (cadastrar avaliador → vincular à edição → cadastrar projeto → sortear → avaliar), descrito na seção abaixo.
 
 ## O que já funciona
 
