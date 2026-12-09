@@ -88,11 +88,53 @@ psql -U <usuario> -d avaliacao -f docs/dump-sicac.sql
 
 Não é um dump com dados de demonstração (projetos, avaliadores, edições) — isso o próprio fluxo do sistema gera (cadastrar avaliador → vincular à edição → cadastrar projeto → sortear → avaliar), descrito na seção abaixo.
 
-## O que já funciona
+## Funcionalidades
 
-O backend implementa login (JWT), cadastro de avaliador com senha padrão e troca obrigatória no primeiro acesso, cadastro/listagem/edição/remoção de avaliador e de projeto, importação de projetos em lote a partir de uma planilha CSV (upload → mapeamento de colunas → confirmação, sem exigir um layout fixo de colunas), vínculo de avaliador a uma edição (comitê + campus), edições, critérios, atribuição automática e manual, avaliação (rascunho/envio/reabertura) e consolidação — com 228 testes automatizados (`cd backend && mvn test`). O ciclo completo (cadastrar avaliador → avaliador loga com a senha padrão e troca → vincular à edição/comitê/campus → cadastrar projeto → sortear → avaliador envia a nota → admin vê a consolidação) foi testado de ponta a ponta contra a API real, não só camada por camada — inclusive com dois avaliadores na mesma edição/comitê/campus, pra validar o sorteio e a consolidação com mais de um parecer.
+228 testes automatizados cobrem o backend (`cd backend && mvn test`), e o ciclo completo abaixo foi validado de ponta a ponta contra a API real (não só camada por camada) — inclusive com dois avaliadores na mesma edição/comitê/campus, pra conferir sorteio e consolidação com mais de um parecer.
 
-Ficou de fora deste recorte: integração de verdade com a API do Sigaa (a importação por planilha CSV cobre o caso de uso de "aluno x trabalho em massa", mas puxar os dados direto do Sigaa via webhook/API ainda não existe) e envio de e-mail de verdade (hoje só loga no console). Por isso, no frontend, as telas de **Atribuições** e **Consolidação** continuam sendo formulários por ID em vez de listas navegáveis (o backend não expõe listagem desses dois recursos) — ver [frontend/README.md](frontend/README.md). Nada disso é simulado com mock: é exatamente o que a API de hoje sustenta. Avaliadores e projetos aceitam o nome do comitê/campus/instituição digitado e reaproveitam se já existir (ou já tiver um alias cadastrado), já que não há uma taxonomia pronta pra escolher.
+### Autenticação e troca de senha
+
+Login por e-mail/senha, com um token JWT que carrega o perfil (`ADMIN` ou `AVALIADOR`) usado pelo backend pra liberar ou bloquear cada endpoint. Avaliador recém-cadastrado recebe uma senha padrão e é obrigado a trocá-la no primeiro acesso; pode trocar de novo quando quiser depois disso, pela barra lateral. Não existe link de ativação por e-mail nem confirmação de conta — é só usuário/senha desde o primeiro login.
+
+### Cadastro de avaliadores
+
+**É só manual, um por um** — o admin cadastra pela tela **Avaliadores** (ou `POST /api/admin/avaliadores`), já vinculando o avaliador a uma edição, o que fixa o **comitê** dele (vale pra todas as edições em que participar) e o **campus** em que atua *naquela* edição (pode mudar a cada edição). O cadastro gera uma senha padrão (`Trocar@123`, configurável em `app.auth.senha-padrao-avaliador`) e devolve ela na resposta — como não existe envio de e-mail de verdade ainda, quem cadastra precisa repassar a senha manualmente pro avaliador.
+
+Não existe importação de avaliadores em lote por planilha nem por integração externa: o schema até reserva um tipo de lote pra isso (`ImportacaoLoteTipo.AVALIADORES_ARQUIVO`), mas nenhum controller ou serviço usa esse valor — é só um resquício modelado do plano original, nunca implementado.
+
+### Cadastro de projetos (manual ou em lote)
+
+Dois caminhos, lado a lado na mesma tela (**Projetos**):
+
+- **Manual, um de cada vez** — formulário com título, conteúdo técnico, comitê, campus, instituição e autor/coautores/orientadores.
+- **Em lote, por planilha CSV** — o admin sobe um arquivo de "aluno × trabalho", o sistema detecta as colunas existentes e deixa o admin escolher qual é qual (não existe um layout fixo vindo do Sigaa), depois agrupa as linhas por um identificador de trabalho e cria um projeto por grupo, com relatório de sucesso/erro/duplicado por item.
+
+Os dois caminhos reaproveitam o mesmo resolvedor de comitê/campus/instituição por nome: se o nome digitado (ou vindo da planilha) já existe ou já tem um alias cadastrado, o sistema reaproveita o registro em vez de duplicar — não há uma taxonomia fixa pra escolher de uma lista.
+
+### Edições e critérios
+
+O admin cria a edição do ano (só uma pode estar ativa por vez), define o prazo de avaliação, o mínimo de avaliadores por projeto e os critérios de nota (cada um com peso próprio — a nota final é a média ponderada desses critérios).
+
+### Atribuição de avaliadores
+
+- **Automática (sorteio)**: sorteia avaliadores até o mínimo definido na edição, só entre quem é do mesmo comitê *e* do mesmo campus do projeto, sem conflito de interesse (quem orienta ou assina o projeto fica de fora) e respeitando o limite de carga de cada avaliador.
+- **Manual**: o admin reatribui um avaliador específico a um projeto, com motivo registrado — útil para corrigir um sorteio ou cobrir a ausência de alguém.
+
+### Avaliação às cegas
+
+O avaliador só vê título, comitê e conteúdo técnico do projeto — nunca autor, orientador ou instituição. Pode salvar rascunho quantas vezes quiser; o envio só é aceito com todos os critérios preenchidos e dentro do prazo, e é definitivo (bloqueia edição posterior pelo próprio avaliador — só o admin pode reabrir, com motivo registrado).
+
+### Consolidação
+
+Nota final do projeto (calculada pelo servidor a partir das notas por critério — nunca aceita como entrada direta), divergência entre avaliadores e status do projeto (`SUBMETIDO` → `EM_AVALIACAO` → `AVALIADO`) atualizados automaticamente conforme os pareceres chegam.
+
+### Auditoria
+
+Toda ação relevante (cadastro, atribuição, reabertura de avaliação etc.) fica registrada em log, com quem fez, quando e em que entidade — consultável pelo admin.
+
+## O que ficou de fora
+
+Integração de verdade com a API do Sigaa (a importação por planilha CSV cobre o caso de uso de "aluno x trabalho em massa", mas puxar os dados direto do Sigaa via webhook/API ainda não existe) e envio de e-mail de verdade (hoje só loga no console). Por isso, no frontend, as telas de **Atribuições** e **Consolidação** continuam sendo formulários por ID em vez de listas navegáveis (o backend não expõe listagem desses dois recursos) — ver [frontend/README.md](frontend/README.md). Nada disso é simulado com mock: é exatamente o que a API de hoje sustenta.
 
 ## Usuários de teste
 
@@ -113,4 +155,4 @@ Cria uma `Pessoa` e um `Usuario` com `tipo = ADMIN` e `status_ativacao = ATIVO` 
 |---|---|---|
 | Administrador | `admin@instituicao.edu.br` | `admin123` |
 
-Não existe usuário avaliador por padrão — um admin cadastra pela tela **Avaliadores** (ou `POST /api/admin/avaliadores`), que atribui uma senha padrão (`Trocar@123`, configurável em `app.auth.senha-padrao-avaliador`) e devolve ela na resposta do cadastro (não existe envio de e-mail de verdade ainda) pra repassar manualmente. O avaliador já loga direto com essa senha padrão e é forçado a trocá-la (`PUT /api/conta/senha`) antes de usar o resto do sistema. Esse seed é só para dev/teste local, não deve ser aplicado em produção.
+Não existe usuário avaliador por padrão — veja em "Cadastro de avaliadores", acima, como criar um. Esse seed é só para dev/teste local, não deve ser aplicado em produção.
