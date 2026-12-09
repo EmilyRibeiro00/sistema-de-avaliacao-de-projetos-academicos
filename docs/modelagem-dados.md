@@ -13,21 +13,21 @@ Stack: Java 21 + Spring Boot (JPA/Hibernate + PostgreSQL 16, migrations via Flyw
 
 ```mermaid
 erDiagram
-    INSTITUICAO ||--o{ PESSOA : possui
+    INSTITUICAO o|--o{ PESSOA : possui
     PESSOA ||--o| USUARIO : "tem login"
-    USUARIO ||--o| COMITE : "pertence a (fixo)"
+    USUARIO }o--o| COMITE : "pertence a (fixo)"
     USUARIO ||--o{ EDICAO_AVALIADOR : "participa em"
     EDICAO ||--o{ EDICAO_AVALIADOR : habilita
-    EDICAO_AVALIADOR ||--o| CAMPUS : "atua em (por edição)"
+    EDICAO_AVALIADOR }o--o| CAMPUS : "atua em (por edição)"
     USUARIO ||--o{ ATRIBUICAO : "avalia como"
-    USUARIO ||--o{ LOG_AUDITORIA : realiza
+    USUARIO o|--o{ LOG_AUDITORIA : realiza
 
     EDICAO ||--o{ CRITERIO : define
     EDICAO ||--o{ PROJETO : contem
     EDICAO ||--o{ IMPORTACAO_LOTE : recebe
 
-    COMITE ||--o{ PROJETO : classifica
-    CAMPUS ||--o{ PROJETO : origina
+    COMITE o|--o{ PROJETO : classifica
+    CAMPUS o|--o{ PROJETO : origina
     COMITE_ALIAS }o--o| COMITE : resolve_para
     CAMPUS_ALIAS }o--o| CAMPUS : resolve_para
 
@@ -42,7 +42,7 @@ erDiagram
     CRITERIO ||--o{ AVALIACAO_NOTA : pontua
 
     IMPORTACAO_LOTE ||--o{ IMPORTACAO_ITEM : contem
-    INTEGRACAO_CREDENCIAL ||--o{ IMPORTACAO_LOTE : autentica
+    INTEGRACAO_CREDENCIAL o|--o{ IMPORTACAO_LOTE : autentica
 ```
 
 ## Entidades de domínio
