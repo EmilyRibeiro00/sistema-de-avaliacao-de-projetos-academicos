@@ -43,6 +43,7 @@ export function ProjetosAdminPage() {
   });
 
   const [importando, setImportando] = useState(false);
+  const [modalCadastroAberto, setModalCadastroAberto] = useState(false);
 
   const [erro, setErro] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -54,6 +55,13 @@ export function ProjetosAdminPage() {
     },
     onError: (e) => setErro(e instanceof ApiError ? e.message : "Não foi possível cadastrar o projeto."),
   });
+
+  function fecharModalCadastro() {
+    setModalCadastroAberto(false);
+    setErro(null);
+    cadastrar.reset();
+    formRef.current?.reset();
+  }
 
   const [projetoEmEdicao, setProjetoEmEdicao] = useState<ProjetoResponse | null>(null);
   const [erroEdicao, setErroEdicao] = useState<string | null>(null);
@@ -118,16 +126,21 @@ export function ProjetosAdminPage() {
         title="Projetos"
         description="Cadastre manualmente um projeto numa edição, ou importe vários de uma vez por planilha."
         action={
-          <Button variant="success" icon="upload" onClick={() => setImportando(true)}>
-            Importar planilha
-          </Button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Button variant="success" icon="plus" onClick={() => setModalCadastroAberto(true)}>
+              Cadastrar projeto
+            </Button>
+            <Button variant="secondary" icon="upload" onClick={() => setImportando(true)}>
+              Importar planilha
+            </Button>
+          </div>
         }
       />
 
       <Callout tone="info" title="Isto não é a importação do Sigaa">
-        Não existe integração direta com o Sigaa ainda. O cadastro abaixo cria um projeto de cada vez, direto no
-        banco; o botão "Importar planilha" acima cria vários projetos de uma vez a partir de um CSV (aluno x
-        trabalho) exportado manualmente.
+        Não existe integração direta com o Sigaa ainda. "Cadastrar projeto" cria um projeto de cada vez, direto no
+        banco; "Importar planilha" cria vários de uma vez a partir de um CSV (aluno x trabalho) exportado
+        manualmente.
       </Callout>
 
       <section className="card" style={{ marginTop: 18 }}>
@@ -202,48 +215,47 @@ export function ProjetosAdminPage() {
         </div>
       </section>
 
-      <section className="card" style={{ marginTop: 18 }}>
-        <div className="card-head">
-          <div>
-            <Title level={2}>Cadastrar projeto</Title>
-            <p>O projeto entra como "Submetido"; o ID devolvido é o que você usa em Atribuições e Consolidação.</p>
-          </div>
-        </div>
-        <form ref={formRef} onSubmit={onSubmit} className="modal-body">
-          <div className="form-grid">
-            <SelectField label="Edição" name="edicaoId" required>
-              <option value="">Selecione...</option>
-              {edicoes?.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.nome} · {e.ano}
-                </option>
-              ))}
-            </SelectField>
-            <TextField label="Identificador (opcional)" name="sigaaId" placeholder="Gerado automaticamente se vazio" />
-          </div>
-          <TextField label="Título" name="titulo" placeholder="Título do projeto" required />
-          <TextArea label="Conteúdo técnico" name="conteudoTecnico" placeholder="Resumo técnico do projeto" required />
-          <div className="form-grid">
-            <TextField label="Comitê" name="comiteNome" placeholder="Ex.: Comitê de Tecnologia (opcional)" />
-            <TextField label="Campus" name="campusNome" placeholder="Ex.: Campus Bacanga (opcional)" />
-          </div>
-          <TextField label="Instituição" name="instituicao" placeholder="Ex.: UFMA (opcional)" />
-          <div className="form-grid">
-            <TextField label="Nome do autor" name="autorNome" placeholder="Ex.: Maria Autora" required />
-            <TextField label="E-mail do autor" name="autorEmail" type="email" placeholder="Opcional" />
-          </div>
-          <TextField label="CPF do autor" name="autorCpf" placeholder="Opcional — reaproveita a pessoa se já existir" />
-          <Button type="submit" icon="plus" disabled={cadastrar.isPending}>
-            {cadastrar.isPending ? "Cadastrando..." : "Cadastrar projeto"}
-          </Button>
-          {erro && <Callout tone="danger" title={erro} />}
-          {cadastrar.isSuccess && (
-            <Callout tone="success" title={`Projeto #${cadastrar.data.id} cadastrado`}>
-              Status: {cadastrar.data.status}. Use o ID <code>{cadastrar.data.id}</code> em Atribuições ou Consolidação.
-            </Callout>
-          )}
-        </form>
-      </section>
+      {modalCadastroAberto && (
+        <Modal
+          title="Cadastrar projeto"
+          onClose={fecharModalCadastro}
+          actionLabel={cadastrar.isPending ? "Cadastrando..." : "Cadastrar projeto"}
+          submitFormId="form-cadastro-projeto"
+          actionDisabled={cadastrar.isPending}
+        >
+          <form id="form-cadastro-projeto" ref={formRef} onSubmit={onSubmit} className="form-stack">
+            <div className="form-grid">
+              <SelectField label="Edição" name="edicaoId" required>
+                <option value="">Selecione...</option>
+                {edicoes?.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.nome} · {e.ano}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField label="Identificador (opcional)" name="sigaaId" placeholder="Gerado automaticamente se vazio" />
+            </div>
+            <TextField label="Título" name="titulo" placeholder="Título do projeto" required />
+            <TextArea label="Conteúdo técnico" name="conteudoTecnico" placeholder="Resumo técnico do projeto" required />
+            <div className="form-grid">
+              <TextField label="Comitê" name="comiteNome" placeholder="Ex.: Comitê de Tecnologia (opcional)" />
+              <TextField label="Campus" name="campusNome" placeholder="Ex.: Campus Bacanga (opcional)" />
+            </div>
+            <TextField label="Instituição" name="instituicao" placeholder="Ex.: UFMA (opcional)" />
+            <div className="form-grid">
+              <TextField label="Nome do autor" name="autorNome" placeholder="Ex.: Maria Autora" required />
+              <TextField label="E-mail do autor" name="autorEmail" type="email" placeholder="Opcional" />
+            </div>
+            <TextField label="CPF do autor" name="autorCpf" placeholder="Opcional — reaproveita a pessoa se já existir" />
+            {erro && <Callout tone="danger" title={erro} />}
+            {cadastrar.isSuccess && (
+              <Callout tone="success" title={`Projeto #${cadastrar.data.id} cadastrado`}>
+                Status: {cadastrar.data.status}. Use o ID <code>{cadastrar.data.id}</code> em Atribuições ou Consolidação.
+              </Callout>
+            )}
+          </form>
+        </Modal>
+      )}
 
       {projetoEmEdicao && (
         <Modal

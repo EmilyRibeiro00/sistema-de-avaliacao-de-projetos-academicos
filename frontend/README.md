@@ -65,7 +65,7 @@ Nada disso é simulado com mock: é exatamente o que a API de hoje sustenta.
 
 ## Projetos (cadastro manual e importação por planilha)
 
-`/admin/projetos` lista os projetos cadastrados e permite cadastrar um novo manualmente numa edição — título, conteúdo técnico, comitê, campus, instituição e autor (reaproveitados pelo nome/CPF se já existirem, como em **Avaliadores**). O ID devolvido na resposta é o que você usa depois em **Atribuições** e **Consolidação**.
+`/admin/projetos` lista os projetos cadastrados; o botão verde "Cadastrar projeto" no topo da tela abre um modal pra cadastrar um novo manualmente numa edição — título, conteúdo técnico, comitê, campus, instituição e autor (reaproveitados pelo nome/CPF se já existirem, como em **Avaliadores**). O ID devolvido na resposta é o que você usa depois em **Atribuições** e **Consolidação**.
 
 O botão verde "Importar planilha", no topo da mesma tela, troca a lista/cadastro manual por um assistente de 3 passos (`src/api/importacoes.ts`) que importa vários projetos de uma vez a partir de um CSV de "aluno x trabalho" cujas colunas não são conhecidas de antemão (não existe uma planilha-padrão do Sigaa ainda) — não é uma rota/tela separada, é um modo da própria tela de Projetos, com um botão "Voltar aos projetos" pra sair:
 
